@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)
+conf=${WP2CF_CONFIG:-$HOME/.config/wp2cf/env}
+if [[ -f "$conf" ]]; then
+  set -a
+  source "$conf"
+  set +a
+fi
+jar="$repo/target/java_wp2cf.jar"
+if [[ ! -f "$jar" || -n "$(find "$repo/src" "$repo/pom.xml" -type f -newer "$jar" -print -quit)" ]]; then
+  "$repo/mvnw" -q -f "$repo/pom.xml" package >&2
+fi
+exec java -Djava.awt.headless=true -Dwp2cf.shot="$repo/skills/java_wp2cf/scripts/shot.mjs" -jar "$jar" "$@"
