@@ -136,7 +136,7 @@ final class Verify {
         if (print) System.out.println(Json.pretty(r));
         log("verify: " + r.get("coverage") + "% coverage, " + missing.size() + " missing, " + broken.size() + " broken internal targets");
         return (!missing.isEmpty() || !empty.isEmpty() || !large.isEmpty() || files.size() > 20000 ||
-            (strict && (!broken.isEmpty() || !queryLinks.isEmpty()))) ? 1 : 0;
+            !queryLinks.isEmpty() || lng(crawl.get("truncated"), 0) > 0 || (strict && !broken.isEmpty())) ? 1 : 0;
     }
     private void checkLink(Map<String,List<String>> broken, String t, String f) {
         t = rawurldecode(t.replace("&amp;", "&"));

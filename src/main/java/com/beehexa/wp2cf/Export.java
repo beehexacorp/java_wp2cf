@@ -61,8 +61,10 @@ public final class Export {
         ws = new Ws(realpath(opt(a, "out")));
         survey = (Map<String, Object>) readJson(ws.survey, null);
         if (survey == null) throw fail("run survey first");
+        if (Boolean.FALSE.equals(survey.get("isWordPress"))) throw fail("not a WordPress site (see " + ws.survey + ")", 3);
         int MAX = (int) lng(a.get("max-pages"), 5000);
         int CONC = (int) lng(a.get("concurrency"), 6);
+        if (MAX < 1 || CONC < 1) throw fail("--max-pages and --concurrency must be at least 1", 2);
         boolean SAMPLE = flag(a, "sample");
         origin = str(survey.get("origin"));
         hosts = new ArrayList<>();
@@ -71,9 +73,14 @@ public final class Export {
         String inputUrl = input.startsWith("http") ? input : "https://" + input;
         Url iu = parseUrl(inputUrl);
         String ip = iu != null && iu.path != null && !iu.path.isEmpty() ? iu.path : "/";
+        Url home = parseUrl(str(survey.get("homeUrl"), inputUrl));
+        if (!ip.endsWith("/") && home != null && (ip + "/").equals(home.path)) {
+            inputUrl = str(survey.get("homeUrl"));
+            ip = home.path;
+        }
         basePath = ip.replaceFirst("[^/]*$", "");
         if (basePath.isEmpty()) basePath = "/";
-        assets = new Assets(origin, hosts, ws.pub, 8, basePath);
+        assets = new Assets(origin, hosts, ws.pub, Math.min(CONC, 8), basePath);
         terms.put("categories", new ArrayList<>());
         terms.put("tags", new ArrayList<>());
         terms.put("authors", new ArrayList<>());
@@ -174,11 +181,11 @@ public final class Export {
                         Map<String, Object> sh = new LinkedHashMap<>();
                         sh.put("before", before); sh.put("after", after); sh.put("sample", p);
                         shells.put(shellId, sh);
-                        assets.collect(before + after);
+                        assets.collect(before + after, urlOfPage(p));
                     }
                 }
                 body = relativize(body, hosts);
-                assets.collect(body);
+                assets.collect(body, urlOfPage(p));
                 P.doc = null;
                 P.body = body;
                 P.shellId = shellId;
@@ -206,8 +213,8 @@ public final class Export {
             sh.put("after", toOrigin.apply(restoreNoscript(str(sh.get("after")))));
         }
         for (Prep c : pages.values()) { c.body = toOrigin.apply(restoreNoscript(c.body)); c.seo = restoreNoscript(c.seo); }
-        for (Object shv : shells.values()) assets.collect(str(map(shv).get("before")) + str(map(shv).get("after"))); // noscript contents were hidden while collecting
-        for (Prep c : pages.values()) assets.collect(c.body);
+        for (Object shv : shells.values()) assets.collect(str(map(shv).get("before")) + str(map(shv).get("after")), urlOfPage(str(map(shv).get("sample"), "/"))); // noscript contents were hidden while collecting
+        pages.forEach((p, c) -> assets.collect(c.body, urlOfPage(p)));
         Map<String, String> catById = column(terms.get("categories")), tagById = column(terms.get("tags")), userById = column(terms.get("authors"));
         // per base page: old query string -> new location (build sends visitors of the old URL there)
         Map<String, LinkedHashMap<String, Object>> aliasesByBase = new LinkedHashMap<>();
@@ -218,6 +225,7 @@ public final class Export {
             if (t != null && !t.equals(b)) aliasesByBase.computeIfAbsent(b, k -> new LinkedHashMap<>()).put(key, t);
         }
         List<Map<String, Object>> index = new ArrayList<>();
+        Set<String> usedFiles = new HashSet<>();
         for (Map.Entry<String, Prep> e : pages.entrySet()) {
             String p = e.getKey();
             Prep c = e.getValue();
@@ -245,11 +253,14 @@ public final class Export {
             fm.put("lang", c.lang);
             fm.put("bodyClass", c.bodyClass);
             fm.put("shell", c.shellId);
+            fm.put("fullBody", c.shellId == null ? true : null);
             fm.put("head", c.head);
             fm.put("foot", c.foot);
             fm.put("seo", c.seo == null || c.seo.isEmpty() || c.seo.equals("0") ? null : c.seo); // raw: absolute URLs stay valid after DNS cutover
             String trimmed = trim(p, "/");
-            writeFile(ws.content.resolve("pages/" + (trimmed.isEmpty() || trimmed.equals("0") ? "index" : trimmed) + ".html"), frontmatter(fm, c.body));
+            String name = trimmed.isEmpty() || trimmed.equals("0") ? "index" : trimmed, file = name;
+            for (int n = 2; !usedFiles.add(file.toLowerCase(Locale.ROOT)); n++) file = name + "~" + n;
+            writeFile(ws.content.resolve("pages/" + file + ".html"), frontmatter(fm, c.body));
             Map<String, Object> ix = new LinkedHashMap<>();
             ix.put("permalink", p); ix.put("kind", fm.get("kind")); ix.put("title", fm.get("title")); ix.put("date", fm.get("date"));
             ix.put("forms", (long) c.forms.size()); ix.put("shell", fm.get("shell"));
@@ -496,12 +507,14 @@ public final class Export {
     }
     String readRaw(String p) { return hideNoscript(readString(ws.raw.resolve(str(map(crawl.get("pages")).get(p))))); }
 
-    String frag(String html) {
+    String urlOfPage(String p) { return origin + encPath(queryOld.getOrDefault(p, p).split("\\?", 2)[0]); }
+
+    String frag(String html, String base) {
         String h = trim(relativize(restoreNoscript(html), hosts));
         if (h.isEmpty()) return null;
         String id = hash36(h);
         fragments.putIfAbsent(id, h);
-        assets.collect(h);
+        assets.collect(h, base);
         return id;
     }
 
@@ -528,7 +541,7 @@ public final class Export {
             f.attr("data-wp2cf-form", kind);
         }
         // links like ?query-9-page=2 would serve the base page on a static host → point them at the exported page
-        String pageUrl = origin + encPath(queryOld.getOrDefault(p, p).split("\\?")[0]);
+        String pageUrl = urlOfPage(p);
         for (Element el : Html.qsa(doc, "a[href*=\"?\"]")) {
             String href = el.attr("href");
             Map<String, String> q = queryPath(href.replace("&amp;", "&"), pageUrl, hosts);
@@ -544,11 +557,11 @@ public final class Export {
         Element title = Html.qs(doc, "head title");
         P.title = trim(title != null ? Html.textContent(title) : "");
         for (Element n : Html.qsa(doc, SEO_SEL)) n.remove();
-        if (doc.head() != null) for (Element c : Html.kids(doc.head())) if (Html.matches(c, HEAD_KEEP)) { String id = keep(c); if (id != null) P.head.add(id); }
+        if (doc.head() != null) for (Element c : Html.kids(doc.head())) if (Html.matches(c, HEAD_KEEP)) { String id = keep(c, pageUrl); if (id != null) P.head.add(id); }
         // scripts/styles in <body> become foot fragments (order kept); removed from the DOM so shells stay clean
         for (Element el : Html.qsa(doc, "body script, body style, body link[rel=stylesheet]")) {
             if (Html.matches(el, "script[type=\"application/ld+json\"]")) continue;
-            String id = keep(el);
+            String id = keep(el, pageUrl);
             if (id != null) P.foot.add(id);
             el.remove();
         }
@@ -564,13 +577,13 @@ public final class Export {
         return P;
     }
     /** drop by src (external) or by id + opening code (inline) — never by a word buried in a config object */
-    String keep(Element el) {
+    String keep(Element el, String pageUrl) {
         if (el.tagName().equals("script")) {
             String src = Html.attr(el, "src");
             String probe = truthy(src) ? src : Html.attrOr(el, "id") + " " + substrBytes(Html.textContent(el), 300);
             if (find(DROP_SCRIPT, probe)) return null;
         }
-        return frag(Html.outer(el));
+        return frag(Html.outer(el), pageUrl);
     }
 
     static String textOf(String html) { Document d = Html.fragmentDoc(html); return squashU(d.body() != null ? Html.textContent(d.body()) : ""); }

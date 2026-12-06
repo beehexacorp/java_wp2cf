@@ -37,6 +37,43 @@ public final class Survey {
                 if (d instanceof Map<?, ?> m && m.containsKey("namespaces")) { rest = c; restRoot = map(d); break; }
             } catch (RuntimeException ignored) {}
         }
+        String generator = Html.attrOr(Html.qs(doc, "meta[name=generator]"), "content");
+        List<Map<String,Object>> signals = new ArrayList<>();
+        signals.add(signal("WordPress REST API (wp/v2) answers", "strong",
+            restRoot != null && list(restRoot.get("namespaces")).contains("wp/v2")));
+        signals.add(signal("<meta name=\"generator\"> says WordPress", "strong", find("(?i)^WordPress\\b", generator)));
+        signals.add(signal("REST discovery link (rel=\"https://api.w.org/\") in HTML or Link header", "strong",
+            apiLink != null && !apiLink.isEmpty() || home.headers.getOrDefault("link", "").contains("api.w.org")));
+        for (String dir : List.of("/wp-content/", "/wp-includes/")) {
+            boolean sameSite = all(rx("(?i)(?:src|href)=[\"']([^\"']*" + dir + "[^\"']*)[\"']"), html, 1)
+                .stream().anyMatch(link -> sitePath(link, origin, hosts) != null);
+            signals.add(signal(dir + " assets served from this site", "medium", sameSite));
+        }
+        signals.add(signal("RSD / xmlrpc.php link or X-Pingback header", "medium",
+            find("(?i)xmlrpc\\.php", html) || home.headers.containsKey("x-pingback")));
+        signals.add(signal("WordPress emoji / block library scripts", "medium",
+            find("wp-emoji-release|wp-block-library|wpemojiSettings", html)));
+        var found = signals.stream().filter(sig -> Boolean.TRUE.equals(sig.get("found"))).toList();
+        boolean isWp = found.stream().anyMatch(sig -> sig.get("weight").equals("strong")) || found.size() >= 2;
+        List<String> hints = new ArrayList<>();
+        if (!generator.isEmpty() && !find("(?i)^WordPress\\b", generator)) hints.add("generator: " + generator);
+        if (find("/_astro/", html)) hints.add("Astro");
+        if (find("__NEXT_DATA__|/_next/static/", html)) hints.add("Next.js");
+        if (find("cdn\\.shopify\\.com|Shopify\\.theme", html)) hints.add("Shopify");
+        if (find("static\\.wixstatic\\.com|wix-code", html)) hints.add("Wix");
+        var check = new LinkedHashMap<String,Object>();
+        check.put("isWordPress", isWp);
+        check.put("rule", "WordPress if at least 1 strong signal or 2 medium signals");
+        check.put("signals", signals); check.put("otherPlatformHints", hints);
+        check.put("server", home.headers.get("server")); check.put("poweredBy", home.headers.get("x-powered-by"));
+        check.put("finalUrl", home.url); check.put("status", home.status);
+        if (!isWp) {
+            writeJson(ws.survey, Map.of("input", input, "homeUrl", home.url, "origin", origin,
+                "surveyedAt", gmdateC(), "isWordPress", false, "wordpressCheck", check));
+            System.out.println(Json.pretty(Map.of("isWordPress", false, "wordpressCheck", check)));
+            throw fail("not a WordPress site — nothing was migrated (see " + ws.survey + ")", 3);
+        }
+        log("WordPress detected: " + String.join("; ", found.stream().map(sig -> str(sig.get("signal"))).toList()));
         final String restF = rest;
         BiFunction<String, String, String> restUrl = (route, q) -> {
             if (restF == null) return null;
@@ -157,7 +194,9 @@ public final class Survey {
         String lang = Html.attr(Html.qs(doc, "html"), "lang");
         s.put("lang", lang != null && !lang.isEmpty() && !lang.equals("0") ? lang : "en");
         s.put("generator", Html.attr(Html.qs(doc, "meta[name=generator]"), "content"));
-        s.put("isWordPress", rest != null || find("wp-content|wp-includes", html));
+        s.put("homeUrl", home.url);
+        s.put("isWordPress", true);
+        s.put("wordpressCheck", check);
         s.put("rest", rest);
         Object ns = restRoot != null && restRoot.get("namespaces") != null ? restRoot.get("namespaces") : new ArrayList<>();
         s.put("namespaces", ns);
@@ -186,6 +225,10 @@ public final class Survey {
         Map<String, Object> out = new LinkedHashMap<>(s);
         out.put("sitemapPaths", "(" + sitemapUrls.size() + " paths)");
         System.out.println(Json.encode(out, true, false));
+    }
+
+    private static Map<String,Object> signal(String name, String weight, boolean found) {
+        return Map.of("signal", name, "weight", weight, "found", found);
     }
 
     private static List<String> uniq(String re, String html) {

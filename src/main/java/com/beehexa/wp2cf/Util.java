@@ -228,7 +228,7 @@ public final class Util {
         LinkedHashMap<K, Resp> res = httpMulti(urls, limit, null);
         for (int t = 1; t < tries; t++) {
             Map<K, String> retry = new LinkedHashMap<>();
-            for (Map.Entry<K, Resp> e : res.entrySet()) { int s = e.getValue().status; if (s == 0 || s == 429 || s >= 500) retry.put(e.getKey(), urls.get(e.getKey())); }
+            for (Map.Entry<K, Resp> e : res.entrySet()) { int s = e.getValue().status; if (s == 0 || s == 429 || s >= 500 || (e.getValue().ok && e.getValue().body.length == 0)) retry.put(e.getKey(), urls.get(e.getKey())); }
             if (retry.isEmpty()) break;
             sleepMs(t * 2000L);
             res.putAll(httpMulti(retry, Math.max(1, limit / 2), null));
@@ -432,7 +432,18 @@ public final class Util {
         if (u == null) return null;
         Url p = resolveUrl(u, base);
         if (p == null || !hosts.contains(p.host)) return null;
-        return rawurldecode(p.path);
+        return decodedPath(p.path);
+    }
+    static String decodedPath(String path) {
+        String decoded = rawurldecode(path);
+        if (decoded.indexOf(0) >= 0 || decoded.indexOf(92) >= 0) return null;
+        List<String> segments = new ArrayList<>();
+        for (String s : decoded.split("/", -1)) {
+            if (s.equals("..")) { if (segments.size() > 1) segments.removeLast(); }
+            else if (!s.equals(".")) segments.add(s);
+        }
+        String normal = String.join("/", segments);
+        return normal.startsWith("/") ? normal : "/" + normal;
     }
 
     public static final String CONTENT_QUERY = "^(query-\\d+-page|paged|page|page_id|p|cat|tag|author|m|year|monthnum|day|cpage|e-page-[\\w-]+|product-page)$";
@@ -445,7 +456,8 @@ public final class Util {
         for (String[] kv : parseStrPairs(p.query)) if (find(CONTENT_QUERY, kv[0]) && find("^[\\w-]+$", kv[1])) kept.add(kv);
         if (kept.isEmpty()) return null;
         kept.sort((a, b) -> strcmp(a[0], b[0]));
-        String basePath = rawurldecode(p.path);
+        String basePath = decodedPath(p.path);
+        if (basePath == null) return null;
         List<String> keyParts = new ArrayList<>();
         StringBuilder to = new StringBuilder(basePath.endsWith("/") ? basePath : basePath + "/");
         for (String[] kv : kept) {

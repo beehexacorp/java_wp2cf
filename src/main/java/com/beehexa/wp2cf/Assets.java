@@ -34,6 +34,7 @@ public final class Assets {
 
     private static final Pattern URLISH = Util.rx("(?:https?:)?//[^\\s\"'()<>,]+|(?<=[\"'(\\s,=])/(?!/)[^\\s\"'()<>,]+");
 
+    private static final Pattern ATTR = Util.rx("(?i)\\b(?:src|href|data-src|data-lazy-src|poster)=[\"']([^\"'\\s]+)[\"']|\\bsrcset=[\"']([^\"']+)[\"']");
     /** Scan an HTML/CSS/JSON string for same-site asset URLs and queue them. */
     public void collect(String str) { collect(str, null); }
     public void collect(String str, String base) {
@@ -45,6 +46,16 @@ public final class Assets {
             String u = Util.rtrim(m.group().replace("&amp;", "&"), ".;");
             String p = Util.sitePath(u, base, hosts);
             if (isAsset(p) && !seen.containsKey(p)) queue.put(p, true);
+        }
+        var attrs = ATTR.matcher(s);
+        while (attrs.find()) {
+            var links = attrs.group(2) == null ? List.of(attrs.group(1)) : List.of(attrs.group(2).split(","));
+            for (String entry : links) {
+                String u = entry.strip().split("\\s+")[0].replace("&amp;", "&");
+                if (u.isEmpty() || Util.find("(?i)^(?:[/#?{]|[a-z][a-z0-9+.-]*:)", u)) continue;
+                String path = Util.sitePath(u, base, hosts);
+                if (isAsset(path) && !seen.containsKey(path)) queue.put(path, true);
+            }
         }
     }
 
@@ -74,6 +85,7 @@ public final class Assets {
 
     private void store(String p, String url, Util.Resp r) {
         if (!r.ok) { seen.put(p, r.status != 0 ? "missing:" + r.status : "error"); if (r.status == 0) Util.log("asset error", p, r.error); return; }
+        if (r.body.length == 0) { seen.put(p, "empty"); return; }
         if (r.body.length > MAX_FILE) { seen.put(p, "too-large"); Util.log("too large (>25MB), left on origin:", p); return; }
         Path dest = Path.of(publicDir + p);
         if (p.endsWith(".css")) {
