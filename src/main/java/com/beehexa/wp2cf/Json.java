@@ -72,13 +72,24 @@ public final class Json {
         return true;
     }
 
-    /** PHP serialize_precision = -1: shortest round-trip digits, ".0" for integral values. */
+    /** PHP json_encode of a float (serialize_precision = -1, no JSON_PRESERVE_ZERO_FRACTION): shortest round-trip
+     *  digits, integral values without ".0", exponent form (1.0e+20, 1.5e-7) when the decimal point is more than 17
+     *  places right or 4 places left of the first digit (php_gcvt). */
     static String num(double d) {
         if (Double.isNaN(d) || Double.isInfinite(d)) return "0";
-        if (d == Math.rint(d) && Math.abs(d) < 1e15) return (long) d + ".0";
-        String s = Double.toString(d);
-        if (Math.abs(d) >= 1e-4 && Math.abs(d) < 1e15) s = new BigDecimal(s).toPlainString();
-        return s;
+        if (d == 0) return (1 / d < 0) ? "-0" : "0";
+        BigDecimal b = new BigDecimal(Double.toString(Math.abs(d))).stripTrailingZeros();
+        String digits = b.unscaledValue().toString();
+        int decpt = digits.length() - b.scale(); // value = 0.DIGITS x 10^decpt
+        String sign = d < 0 ? "-" : "";
+        if (decpt < -3 || decpt > 17) {
+            String mant = digits.charAt(0) + "." + (digits.length() > 1 ? digits.substring(1) : "0");
+            int e = decpt - 1;
+            return sign + mant + "e" + (e < 0 ? "-" : "+") + Math.abs(e);
+        }
+        if (decpt <= 0) return sign + "0." + "0".repeat(-decpt) + digits;
+        if (decpt >= digits.length()) return sign + digits + "0".repeat(decpt - digits.length());
+        return sign + digits.substring(0, decpt) + "." + digits.substring(decpt);
     }
 
     private static void str(StringBuilder sb, String s, boolean unicode) {
@@ -94,7 +105,7 @@ public final class Json {
                 case '\b' -> sb.append("\\b");
                 case '\f' -> sb.append("\\f");
                 default -> {
-                    if (c < 0x20 || (c > 0x7e && !unicode) || c == ' ' || c == ' ')
+                    if (c < 0x20 || (c >= 0x80 && !unicode) || c == ' ' || c == ' ')
                         sb.append(String.format("\\u%04x", (int) c));
                     else sb.append(c);
                 }

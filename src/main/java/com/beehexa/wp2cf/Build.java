@@ -30,7 +30,7 @@ final class Build {
         String title = esc(get(it, "title", ""));
         String seo = truthy(it.get("seo")) ? str(it.get("seo")) : "<title>" + esc(get(it, "title", get(site, "name", ""))) + "</title>";
         return "<!doctype html>\n<html lang=\"" + attr(get(it, "lang", get(site, "lang", "en"))) + "\">\n<head>\n<meta charset=\"utf-8\" />\n"
-            + (truthy(it.get("queryAliases")) ? QUERY_ALIAS.formatted(Json.encode(it.get("queryAliases"), false, false).replace("<", "\\u003C")) + "\n" : "")
+            + (truthy(it.get("queryAliases")) ? QUERY_ALIAS.formatted(Json.encode(it.get("queryAliases"), false, false)) + "\n" : "")
             + (preview ? "<meta name=\"robots\" content=\"noindex, nofollow\" />\n" : "")
             + seo + "\n" + fragments(it.get("head"), fragments) + "\n</head>\n<body class=\"" + attr(get(it, "bodyClass", "")) + "\">\n"
             + fill(get(shell, "before", ""), path, title) + get(it, "body", "") + fill(get(shell, "after", ""), path, title)

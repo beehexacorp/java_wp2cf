@@ -166,7 +166,7 @@ public final class Export {
                 Prep P = prepare(p);
                 Document doc = P.doc;
                 List<Object[]> rp = rootPath.get(g.getKey());
-                Element node = rp != null ? nodeAt(doc, rp) : null;
+                Element node = rp != null && !rp.isEmpty() ? nodeAt(doc, rp) : null; // PHP: [] is falsy
                 if (node == null) node = mainFallback(doc);
                 String shellId = null, body;
                 if (node == doc.body()) body = Html.inner(doc.body());
@@ -485,7 +485,13 @@ public final class Export {
     String mainText(String file) {
         Document d = Html.parse(readString(ws.raw.resolve(file)));
         for (Element n : Html.qsa(d, "script, style, noscript, form")) n.remove();
-        return squashU(d.body() != null ? Html.textContent(d.body()) : "");
+        // text plus image/link/embed targets (query strings dropped), so a page 2 with other images but the same
+        // captions is not mistaken for page 1
+        List<String> refs = new ArrayList<>();
+        for (Element n : Html.qsa(d, "img[src], img[data-src], source[srcset], a[href], iframe[src], video[src]"))
+            for (String k : List.of("src", "data-src", "srcset", "href")) if (n.hasAttr(k)) refs.add(rx("\\?[^\\s,]*").matcher(n.attr(k)).replaceAll(""));
+        refs.sort(Util::phpCompare); // sort() with SORT_REGULAR
+        return squashU(d.body() != null ? Html.textContent(d.body()) : "") + "\n" + String.join("\n", new LinkedHashSet<>(refs));
     }
 
     // ---------- noscript placeholders ----------

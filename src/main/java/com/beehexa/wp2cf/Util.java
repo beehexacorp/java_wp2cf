@@ -99,6 +99,18 @@ public final class Util {
         return Integer.compare(a.length() - i, b.length() - j);
     }
 
+    /** PHP 8 comparison of two strings under SORT_REGULAR: numeric strings compare as numbers, others with strcmp. */
+    public static int phpCompare(String a, String b) {
+        Double x = numeric(a), y = numeric(b);
+        if (x != null && y != null) return Double.compare(x, y);
+        return Integer.signum(strcmp(a, b));
+    }
+    /** is_numeric() value of a string (leading whitespace and trailing whitespace allowed), else null. */
+    static Double numeric(String s) {
+        if (!find("^[ \\t\\n\\r\\x0B\\f]*[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?[ \\t\\n\\r\\x0B\\f]*$", s)) return null;
+        try { return Double.parseDouble(s.trim()); } catch (NumberFormatException e) { return null; }
+    }
+
     // ---------- CLI ----------
     /** --key value | --key=value | --flag ; positionals under "_" */
     public static Map<String, Object> args(String[] argv) {
@@ -436,7 +448,7 @@ public final class Util {
     }
     static String decodedPath(String path) {
         String decoded = rawurldecode(path);
-        if (decoded.indexOf(0) >= 0 || decoded.indexOf(92) >= 0) return null;
+        if (decoded.indexOf(0) >= 0) return null;
         List<String> segments = new ArrayList<>();
         for (String s : decoded.split("/", -1)) {
             if (s.equals("..")) { if (segments.size() > 1) segments.removeLast(); }
