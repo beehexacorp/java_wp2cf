@@ -249,13 +249,11 @@ public final class Html {
         try {
             Element r = root instanceof Element e ? e : null;
             if (r == null) return List.of();
-            List<Element> o = new ArrayList<>();
-            for (Element e : Selector.select(sel, r)) if (e != r && !inTemplate(e)) o.add(e);
-            return o;
+            return Css.select(r, sel);
         } catch (RuntimeException ex) { return List.of(); }
     }
     public static Element qs(Node root, String sel) { List<Element> l = qsa(root, sel); return l.isEmpty() ? null : l.get(0); }
-    public static boolean matches(Element e, String sel) { try { return e.is(sel); } catch (RuntimeException ex) { return false; } }
+    public static boolean matches(Element e, String sel) { try { return Css.matches(e, sel); } catch (RuntimeException ex) { return false; } }
     public static Element closest(Element e, String sel) {
         for (Element p = e; p != null; p = p.parent()) if (!(p instanceof Document) && matches(p, sel)) return p;
         return null;
