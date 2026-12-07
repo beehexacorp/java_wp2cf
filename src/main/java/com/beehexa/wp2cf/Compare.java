@@ -35,12 +35,17 @@ final class Compare {
                 process(List.of("node", js, jobsFile.toString()), reply, err, 30);
             String chrome = playwright ? null : chrome();
             if (!playwright && chrome == null) {
-                String reason = "no browser: Playwright unavailable or disabled and no Chrome/Chromium binary found";
-                writeJson(result.resolve("report.json"), List.of(Map.of("skipped", true, "reason", reason,
-                    "fix", "Install Playwright and Chromium or set WP2CF_CHROME=/path/to/chrome")));
-                throw fail("compare skipped: " + reason, 2);
+                boolean node = process(List.of("node", "--version"), reply, err, 30);
+                String reason = !node ? "no browser: Node is not installed (Playwright) and no Chrome/Chromium binary was found"
+                    : env("WP2CF_NO_PLAYWRIGHT") != null ? "no browser: WP2CF_NO_PLAYWRIGHT is set and no Chrome/Chromium binary was found"
+                    : "no browser: Playwright is not installed for Node and no Chrome/Chromium binary was found";
+                String fix = "Install Playwright (npm i -g playwright && npx playwright install chromium) or a Chrome/Chromium binary, or set WP2CF_CHROME=/path/to/chrome";
+                var row = new LinkedHashMap<String,Object>();
+                row.put("skipped", true); row.put("reason", reason); row.put("fix", fix);
+                writeJson(result.resolve("report.json"), List.of(row));
+                throw fail("compare skipped: " + reason + ". " + fix, 2);
             }
-            log(playwright ? "screenshots via Playwright" : "screenshots via Chrome CLI (no scrolling)");
+            log(playwright ? "screenshots via Playwright" : "screenshots via Chrome CLI (" + chrome + "): no scrolling, numbers are a rough guide");
             List<String> paths;
             if (flag(opts, "paths")) paths = List.of(opt(opts, "paths").split(","));
             else {
@@ -51,9 +56,9 @@ final class Compare {
                 var set = new LinkedHashSet<String>();
                 set.add(get(site, "basePath", "/")); set.addAll(byKind.values());
                 var rest = new ArrayList<>(index.stream().map(i -> str(i.get("permalink"))).filter(p -> !set.contains(p)).toList());
-                Collections.shuffle(rest, new Random(7));
                 int n = (int) lng(opts.get("n"), 12);
-                for (String p : rest) { if (set.size() >= n) break; set.add(p); }
+                MtRand mt = new MtRand(7); // mt_srand(7); mt_rand(0, count($rest) - 1) + array_splice, as in PHP
+                while (set.size() < n && !rest.isEmpty()) set.add(rest.remove((int) mt.range(0, rest.size() - 1)));
                 paths = new ArrayList<>(set);
             }
             var queries = map(map(readJson(ws.m("crawl.json"), null)).get("queries"));
@@ -90,12 +95,11 @@ final class Compare {
                     int h = Math.min(playwright ? 5000 : height, Math.max(ha, hb));
                     String slug = trim(a.path, "/").isEmpty() ? "home" : slugify(a.path);
                     Path file = result.resolve(slug + "-" + a.viewport + ".png");
-                    if (Files.exists(file)) file = result.resolve(slug + "-" + i + "-" + a.viewport + ".png");
                     row.put("diffPct", diff(aa, bb, a.width, h, file));
                     row.put("heightOld", ha); row.put("heightNew", hb);
                     row.put("image", "migration/compare/" + file.getFileName());
                 }
-                log("compare " + a.viewport + " " + a.path + " → " + (row.containsKey("diffPct") ? row.get("diffPct") + "%" : "screenshot failed"));
+                log("compare " + a.viewport + " " + a.path + " → " + (row.containsKey("diffPct") ? Json.num((Double) row.get("diffPct")) : row.get("new")) + "%");
                 rows.add(row);
             }
             rows.sort(Comparator.comparingDouble((Map<String,Object> r) -> r.get("diffPct") instanceof Number n ? n.doubleValue() : 999).reversed());
@@ -107,8 +111,9 @@ final class Compare {
         } finally { rrmdir(scratch); }
     }
     static Double avg(List<Map<String,Object>> rows) {
-        var v = rows.stream().map(r -> r.get("diffPct")).filter(Number.class::isInstance).mapToDouble(n -> ((Number)n).doubleValue()).average();
-        return v.isPresent() ? Math.round(v.getAsDouble() * 100)/100.0 : null;
+        double sum = 0; int n = 0; // array_sum / count: plain left-to-right sum
+        for (var r : rows) if (r.get("diffPct") instanceof Number x) { sum += x.doubleValue(); n++; }
+        return n > 0 ? phpRound(sum / n, 2) : null;
     }
     private static boolean process(List<String> args, Path out, Path err, long seconds) throws InterruptedException {
         Process p;
@@ -163,6 +168,6 @@ final class Compare {
             }
         }
         ImageIO.write(out, "png", file.toFile());
-        return Math.round(10000.0*bad/(w*h))/100.0;
+        return phpRound(100.0 * bad / ((double) w * h), 2);
     }
 }

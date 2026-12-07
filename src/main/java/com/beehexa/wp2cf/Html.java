@@ -41,6 +41,9 @@ public final class Html {
         Document d = Jsoup.parse(html, "", Parser.htmlParser().settings(new ParseSettings(false, true)));
         d.outputSettings().prettyPrint(false);
         for (Element e : d.getAllElements()) normalizeAttrs(e);
+        headNoscriptScriptingOff(d);
+        fixHtmlWhitespace(d);
+        if (hasLoneSurrogate(html)) fixSurrogates(d);
         // the HTML5 tree builder appends whitespace after </html> to <body>; jsoup drops it
         Matcher m = Util.rx("(?i)</html\\s*>(\\s+)$").matcher(html);
         if (m.find() && d.body() != null) {
@@ -49,6 +52,95 @@ public final class Html {
             else d.body().appendChild(new TextNode(m.group(1)));
         }
         return d;
+    }
+
+    /** Whitespace before <head> is dropped by the HTML5 tree builder; text after </body> goes into <body>. */
+    private static void fixHtmlWhitespace(Document d) {
+        Element html = d.children().isEmpty() ? null : d.child(0), head = d.head(), body = d.body();
+        if (html == null || head == null || body == null || head.parent() != html || body.parent() != html) return;
+        for (Node n : new ArrayList<>(html.childNodes())) {
+            if (n == head) break;
+            if (n instanceof TextNode t && t.isBlank()) t.remove();
+        }
+        boolean after = false;
+        for (Node n : new ArrayList<>(html.childNodes())) {
+            if (n == body) { after = true; continue; }
+            if (after && n instanceof TextNode t) { t.remove(); body.appendChild(t); }
+        }
+    }
+
+    private static final Set<String> NOSCRIPT_HEAD_OK = Set.of("basefont", "bgsound", "link", "meta", "noframes", "style");
+    private static final Set<String> HEAD_OK = Set.of("base", "basefont", "bgsound", "link", "meta", "title", "noscript", "noframes", "style", "script", "template");
+
+    /**
+     * PHP's parser runs with scripting OFF: inside a {@code <noscript>} in {@code <head>} only link/meta/style (and
+     * whitespace, comments) are allowed; anything else closes the noscript and is reprocessed "in head" — an element
+     * that does not belong in head ends the head, and it and everything after it land in {@code <body>}. jsoup keeps
+     * such content inside the noscript, so the tree is rearranged the way the HTML5 algorithm builds it.
+     */
+    private static void headNoscriptScriptingOff(Document d) {
+        Element head = d.head(), body = d.body();
+        if (head == null || body == null) return;
+        Element ns = null;
+        for (Element c : head.children()) if (c.tagName().equals("noscript")) { ns = c; break; }
+        if (ns == null) return;
+        List<Node> rest = new ArrayList<>(); // nodes processed "in head" after the noscript was closed
+        boolean broke = false;
+        for (Node n : new ArrayList<>(ns.childNodes())) {
+            if (!broke) {
+                if (n instanceof Comment) continue;
+                if (n instanceof Element e && NOSCRIPT_HEAD_OK.contains(e.tagName())) continue;
+                if (n instanceof TextNode t) {
+                    String txt = t.getWholeText();
+                    int k = 0;
+                    while (k < txt.length() && " \t\n\f\r".indexOf(txt.charAt(k)) >= 0) k++;
+                    if (k == txt.length()) continue;
+                    if (k > 0) { t.text(txt.substring(0, k)); TextNode r = new TextNode(txt.substring(k)); t.after(r); n = r; }
+                }
+                broke = true;
+            }
+            rest.add(n);
+        }
+        if (!broke) return;
+        for (Node n = ns.nextSibling(); n != null; n = n.nextSibling()) rest.add(n);
+        // whitespace jsoup kept between </head> and <body> belongs to the body once the head was closed early
+        for (Node n = head.nextSibling(); n != null && n != body; n = n.nextSibling()) rest.add(n);
+        Node anchor = ns; // head-valid nodes stay in head after the noscript until the first one that ends the head
+        List<Node> toBody = new ArrayList<>();
+        boolean inBody = false;
+        for (Node n : rest) {
+            if (!inBody) {
+                boolean ok = n instanceof Comment || (n instanceof Element e && HEAD_OK.contains(e.tagName()))
+                        || (n instanceof TextNode t && t.isBlank() && !t.getWholeText().contains("\u00a0"));
+                if (ok) { n.remove(); anchor.after(n); anchor = n; continue; }
+                inBody = true;
+            }
+            toBody.add(n);
+        }
+        for (Node n : toBody) n.remove();
+        if (!toBody.isEmpty()) body.prependChildren(toBody);
+    }
+
+    private static boolean hasLoneSurrogate(String html) { return html.contains("&#") ; }
+    /** A numeric reference to a surrogate (&#xD800;) is U+FFFD in HTML5; jsoup keeps a lone UTF-16 surrogate. */
+    private static void fixSurrogates(Document d) {
+        for (Element e : d.getAllElements()) {
+            for (Attribute a : e.attributes()) { String v = a.getValue(), f = noLone(v); if (!f.equals(v)) a.setValue(f); }
+            for (Node c : e.childNodes()) {
+                if (c instanceof TextNode t) { String v = t.getWholeText(), f = noLone(v); if (!f.equals(v)) t.text(f); }
+            }
+        }
+    }
+    private static String noLone(String s) {
+        StringBuilder sb = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            boolean lone = Character.isHighSurrogate(c) ? !(i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1)))
+                    : Character.isLowSurrogate(c) && !(i > 0 && Character.isHighSurrogate(s.charAt(i - 1)));
+            if (lone && sb == null) { sb = new StringBuilder(s.substring(0, i)); }
+            if (sb != null) sb.append(lone ? '\uFFFD' : c);
+        }
+        return sb == null ? s : sb.toString();
     }
 
     /** HTML attribute names are lowercased by the tokenizer; in SVG/MathML a fixed list gets its camelCase back. */

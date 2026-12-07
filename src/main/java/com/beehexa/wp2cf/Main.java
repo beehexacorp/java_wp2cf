@@ -43,7 +43,7 @@ public final class Main {
             }
             case "build" -> { var b = Build.run(ws, flag(opts, "preview") || "1".equals(env("PUBLIC_PREVIEW"))); b.remove("_log"); System.out.println(Json.encodeEscSlashes(b, false, false)); }
             case "verify" -> { return Verify.run(ws, flag(opts, "strict-links"), true); }
-            case "compare" -> print(Compare.run(ws, opts));
+            case "compare" -> System.out.println(Json.encode(Compare.run(ws, opts), true, false));
             case "summary" -> print(summary(new Ws(realpath(rest.length > 0 ? rest[0] : ".")), rest.length > 1 ? rest[1] : null));
             case "deploy" -> {
                 if (rest.length < 2) throw fail("usage: wp2cf deploy <workspace> preview|production", 2);
@@ -123,6 +123,7 @@ public final class Main {
         server.start();
         return server;
     }
+    @SuppressWarnings("unchecked")
     private static Map<String,Object> summary(Ws ws, String preview) {
         var s = map(readJson(ws.survey, null));
         Object exported = readJson(ws.m("export.json"), List.of());
@@ -134,8 +135,9 @@ public final class Main {
             else {
                 Double avg = Compare.avg(compare);
                 visual = avg == null ? "no screenshots succeeded (see migration/compare/report.json)"
-                    : Map.of("avgDiffPct", avg, "worst", compare.stream().filter(r -> r.containsKey("diffPct")).limit(5)
-                        .map(r -> r.get("viewport") + " " + r.get("path") + " " + r.get("diffPct") + "%").toList());
+                    : new LinkedHashMap<String,Object>(Map.of("avgDiffPct", avg));
+                if (visual instanceof Map<?,?> vm) ((Map<String,Object>) vm).put("worst", compare.stream().filter(r -> r.containsKey("diffPct")).limit(5)
+                        .map(r -> r.get("viewport") + " " + r.get("path") + " " + (r.get("diffPct") instanceof Double d ? Json.num(d) : str(r.get("diffPct"))) + "%").toList());
             }
         }
         var result = new LinkedHashMap<String,Object>();
