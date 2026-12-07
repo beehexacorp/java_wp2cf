@@ -8,12 +8,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 php_repo=${PHP_WP2CF_REPO:-"$root/../php_wp2cf"}
 [ -x "$php_repo/bin/wp2cf" ] || { echo "PHP edition not found at $php_repo (set PHP_WP2CF_REPO)"; exit 2; }
 work=$(mktemp -d "${TMPDIR:-/tmp}/wp2cf-pipeline-parity.XXXXXXXX")
-port=${WP2CF_FIXTURE_PORT:-8937}
+port=${WP2CF_FIXTURE_PORT:-$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')}
 python3 "$root/tests/fixture.py" "$port" --pagination --rich > "$work/origin.log" 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
 origin="http://127.0.0.1:$port"
 for _ in {1..50}; do curl -fsS "$origin/wp-json/" > /dev/null 2>&1 && break; sleep .1; done
+kill -0 "$server" 2>/dev/null || { echo "fixture server did not start (see $work/origin.log)"; exit 2; }
 export WP2CF_CONFIG=/dev/null WP2CF_NO_DEPLOY=1 PUBLIC_PREVIEW=0
 printf 'Workspaces in %s\n' "$work"
 fail=0

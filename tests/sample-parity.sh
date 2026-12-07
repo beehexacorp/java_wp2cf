@@ -4,7 +4,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 php_repo=${PHP_WP2CF_REPO:-"$root/../php_wp2cf"}
 work=$(mktemp -d "${TMPDIR:-/tmp}/wp2cf-sample-parity.XXXXXXXX")
-port=${WP2CF_FIXTURE_PORT:-8917}
+port=${WP2CF_FIXTURE_PORT:-$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')}
 python3 "$root/tests/fixture.py" "$port" > "$work/origin.log" 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT

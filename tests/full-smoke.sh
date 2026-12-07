@@ -3,7 +3,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/wp2cf-full-smoke.XXXXXXXX")
-port=${WP2CF_FIXTURE_PORT:-8918}
+port=${WP2CF_FIXTURE_PORT:-$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')}
 static_port=$((port+1))
 python3 "$root/tests/fixture.py" "$port" --pagination > "$work/origin.log" 2>&1 &
 server=$!
