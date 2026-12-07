@@ -80,13 +80,13 @@ jsoup (MIT, no transitive dependencies) is the only library. The JDK has no HTML
 
 ```bash
 tests/pipeline-parity.sh                      # full + sample runs of Java and PHP on the rich fixture, diff of content/ public/ dist/
-tests/export-parity.sh <saved-workspace>      # export --no-crawl + scaffold + build of both editions on copies of one workspace
+tests/export-parity.sh <saved-workspace>      # export --no-crawl + scaffold + build of both editions on copies of one workspace, offline
 tests/build-parity.sh [exported-workspace]    # both static generators on the same input
 tests/sample-parity.sh                        # sample pipelines on the basic fixture, coverage and six visual comparisons each
 tests/full-smoke.sh                           # full crawl, query aliases, recursive assets, non-WordPress rejection
 ```
 
-Set `PHP_WP2CF_REPO` if the PHP checkout is not next to this repository. The fixture (`tests/fixture.py`, `--rich`) serves Vietnamese percent-encoded URLs, entities and `&nbsp;`, inline SVG with `xlink:href`, `<template>`, `<noscript>`, `srcset`, relative images, forms, `?paged=2` and `?query-9-page=2` links and a Vietnamese page with a pagination alias. Fixture ports are picked at random (or `WP2CF_FIXTURE_PORT`). The tests use `WP2CF_CONFIG=/dev/null` and `WP2CF_NO_DEPLOY=1` and never deploy. `export-parity.sh` on a sample workspace still asks the site's REST API for a few records and downloads its assets, so only run it on sites you may fetch from.
+Set `PHP_WP2CF_REPO` if the PHP checkout is not next to this repository. The fixture (`tests/fixture.py`, `--rich`) serves Vietnamese percent-encoded URLs, entities and `&nbsp;`, inline SVG with `xlink:href`, `<template>`, `<noscript>`, `srcset`, relative images, forms, `?paged=2` and `?query-9-page=2` links and a Vietnamese page with a pagination alias. Fixture ports are picked at random (or `WP2CF_FIXTURE_PORT`). The tests use `WP2CF_CONFIG=/dev/null` and `WP2CF_NO_DEPLOY=1` and never deploy. `export-parity.sh` is fully offline: every HTTP request of both editions goes to a closed local proxy port (`*_proxy` variables, and the same proxy as JVM system properties through `JAVA_TOOL_OPTIONS`), so REST lookups and asset downloads fail the same way in both, and the saved `public/` is copied in so already-downloaded assets are reused. It never contacts the site the workspace came from.
 
 ## Limits
 

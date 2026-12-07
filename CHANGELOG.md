@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `tests/export-parity.sh` is fully offline: all HTTP goes to a closed local proxy port (also for the JVM) and the saved `public/` is reused, so it never contacts the site the workspace came from.
+
 ## 0.1.0 — early
 
 Status: early. Byte-for-byte parity with php_wp2cf 0.1.3 on the rich fixture (full and sample) and on a saved workspace of a real Bricks site; production themes and Workers deployment still need more validation.
