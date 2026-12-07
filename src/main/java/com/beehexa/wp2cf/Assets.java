@@ -49,9 +49,11 @@ public final class Assets {
         }
         var attrs = ATTR.matcher(s);
         while (attrs.find()) {
-            var links = attrs.group(2) == null ? List.of(attrs.group(1)) : List.of(attrs.group(2).split(","));
-            for (String entry : links) {
-                String u = entry.strip().split("\\s+")[0].replace("&amp;", "&");
+            List<String> cands = new ArrayList<>();
+            if (Util.truthy(attrs.group(2))) for (String x : attrs.group(2).split(",", -1)) cands.add(Util.splitWs(x)[0]);
+            else cands.add(attrs.group(1));
+            for (String entry : cands) {
+                String u = entry.replace("&amp;", "&");
                 if (u.isEmpty() || Util.find("(?i)^(?:[/#?{]|[a-z][a-z0-9+.-]*:)", u)) continue;
                 String path = Util.sitePath(u, base, hosts);
                 if (isAsset(path) && !seen.containsKey(path)) queue.put(path, true);
@@ -85,25 +87,33 @@ public final class Assets {
 
     private void store(String p, String url, Util.Resp r) {
         if (!r.ok) { seen.put(p, r.status != 0 ? "missing:" + r.status : "error"); if (r.status == 0) Util.log("asset error", p, r.error); return; }
-        if (r.body.length == 0) { seen.put(p, "empty"); return; }
         if (r.body.length > MAX_FILE) { seen.put(p, "too-large"); Util.log("too large (>25MB), left on origin:", p); return; }
         Path dest = Path.of(publicDir + p);
+        byte[] body = r.body;
         if (p.endsWith(".css")) {
-            String css = new String(r.body, StandardCharsets.UTF_8);
+            // byte-level like PHP: Latin-1 maps every byte to one char, so any encoding (or invalid UTF-8) survives
+            String css = new String(body, StandardCharsets.ISO_8859_1);
             collectCss(css, url);
-            Util.writeFile(dest, Util.relativize(css, hosts));
-        } else Util.writeBytes(dest, r.body);
+            body = Util.relativize(css, hosts).getBytes(StandardCharsets.ISO_8859_1);
+        }
+        try {
+            if (dest.getParent() != null) Files.createDirectories(dest.getParent());
+            Files.write(dest, body);
+        } catch (Exception e) {
+            seen.put(p, "error"); Util.log("asset not written", p, "(a file and a folder share this path, or the disk is full)"); return;
+        }
         seen.put(p, "ok");
     }
 
     private static final Pattern CSS_URL = Util.rx("url\\(\\s*(['\"]?)([^'\")]+)\\1\\s*\\)|@import\\s+(['\"])([^'\"]+)\\3");
 
+    /** css: the stylesheet bytes as a Latin-1 string. */
     public void collectCss(String css, String base) {
         Matcher m = CSS_URL.matcher(css);
         while (m.find()) {
             String u = Util.g(m, 2);
             if (u.isEmpty() || u.equals("0")) u = Util.g(m, 4);
-            u = Util.trim(u);
+            u = new String(Util.trim(u).getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
             if (u.isEmpty() || u.startsWith("data:")) continue;
             String p = Util.sitePath(u, base, hosts);
             if (isAsset(p) && !seen.containsKey(p)) queue.put(p, true);

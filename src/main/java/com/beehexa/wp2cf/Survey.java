@@ -43,7 +43,7 @@ public final class Survey {
             restRoot != null && list(restRoot.get("namespaces")).contains("wp/v2")));
         signals.add(signal("<meta name=\"generator\"> says WordPress", "strong", find("(?i)^WordPress\\b", generator)));
         signals.add(signal("REST discovery link (rel=\"https://api.w.org/\") in HTML or Link header", "strong",
-            apiLink != null && !apiLink.isEmpty() || home.headers.getOrDefault("link", "").contains("api.w.org")));
+            apiLink != null || home.headers.getOrDefault("link", "").contains("api.w.org")));
         for (String dir : List.of("/wp-content/", "/wp-includes/")) {
             boolean sameSite = all(rx("(?i)(?:src|href)=[\"']([^\"']*" + dir + "[^\"']*)[\"']"), html, 1)
                 .stream().anyMatch(link -> sitePath(link, origin, hosts) != null);
@@ -55,12 +55,18 @@ public final class Survey {
             find("wp-emoji-release|wp-block-library|wpemojiSettings", html)));
         var found = signals.stream().filter(sig -> Boolean.TRUE.equals(sig.get("found"))).toList();
         boolean isWp = found.stream().anyMatch(sig -> sig.get("weight").equals("strong")) || found.size() >= 2;
+        // what else it may be (markers only, for the report)
         List<String> hints = new ArrayList<>();
-        if (!generator.isEmpty() && !find("(?i)^WordPress\\b", generator)) hints.add("generator: " + generator);
-        if (find("/_astro/", html)) hints.add("Astro");
-        if (find("__NEXT_DATA__|/_next/static/", html)) hints.add("Next.js");
-        if (find("cdn\\.shopify\\.com|Shopify\\.theme", html)) hints.add("Shopify");
-        if (find("static\\.wixstatic\\.com|wix-code", html)) hints.add("Wix");
+        String[][] markers = {
+            {"Shopify", "cdn\\.shopify\\.com|Shopify\\.theme"}, {"Wix", "static\\.wixstatic\\.com|wix-code"}, {"Squarespace", "static1\\.squarespace\\.com|Squarespace"},
+            {"Webflow", "data-wf-site|webflow\\.js|assets\\.website-files\\.com"}, {"Drupal", "/sites/default/files/|Drupal\\.settings|drupal\\.js"},
+            {"Joomla", "/media/jui/|/media/system/js/|content=\"Joomla"}, {"Ghost", "ghost-(?:url|portal)|content=\"Ghost"}, {"Next.js", "__NEXT_DATA__|/_next/static/"},
+            {"Nuxt", "__NUXT__|/_nuxt/"}, {"Gatsby", "___gatsby"}, {"Astro", "/_astro/"}, {"Hugo", "content=\"Hugo"}, {"Jekyll", "content=\"Jekyll"},
+            {"Magento", "/static/version\\d+/frontend/|mage/cookies|\"Magento_\\w+/js/"}, {"PrestaShop", "var prestashop\\b|/modules/ps_\\w+/"},
+            {"HubSpot CMS", "/_hcms/|hubspotusercontent|hs-sites\\.com"}, {"Framer", "framerusercontent\\.com"}};
+        for (String[] mk : markers) if (find(mk[1], html)) hints.add(mk[0]);
+        if (!generator.isEmpty() && !find("(?i)^WordPress\\b", generator)) hints.add(0, "generator: " + generator);
+        hints = new ArrayList<>(new LinkedHashSet<>(hints));
         var check = new LinkedHashMap<String,Object>();
         check.put("isWordPress", isWp);
         check.put("rule", "WordPress if at least 1 strong signal or 2 medium signals");
@@ -68,10 +74,25 @@ public final class Survey {
         check.put("server", home.headers.get("server")); check.put("poweredBy", home.headers.get("x-powered-by"));
         check.put("finalUrl", home.url); check.put("status", home.status);
         if (!isWp) {
-            writeJson(ws.survey, Map.of("input", input, "homeUrl", home.url, "origin", origin,
-                "surveyedAt", gmdateC(), "isWordPress", false, "wordpressCheck", check));
-            System.out.println(Json.pretty(Map.of("isWordPress", false, "wordpressCheck", check)));
-            throw fail("not a WordPress site — nothing was migrated (see " + ws.survey + ")", 3);
+            Map<String, Object> sv = new LinkedHashMap<>();
+            sv.put("input", input); sv.put("homeUrl", home.url); sv.put("origin", origin);
+            sv.put("surveyedAt", gmdateC()); sv.put("isWordPress", false); sv.put("wordpressCheck", check);
+            writeJson(ws.survey, sv);
+            List<String> lines = new ArrayList<>(List.of("", "wp2cf: " + origin + " is NOT a WordPress site — nothing was migrated.", "",
+                "  URL checked : " + home.url + " (HTTP " + home.status + ")", "  Rule        : " + check.get("rule"), "  Signals     :"));
+            for (Map<String, Object> sg : signals)
+                lines.add(String.format("  [%s] %-6s %s", Boolean.TRUE.equals(sg.get("found")) ? "x" : " ", sg.get("weight"), sg.get("signal")));
+            String srv = home.headers.get("server"), pb = home.headers.get("x-powered-by");
+            lines.addAll(List.of("  Looks like  : " + (hints.isEmpty() ? "no known platform marker" : String.join(", ", hints)),
+                "  Server      : " + (srv != null ? srv : "-") + (truthy(pb) ? " / " + pb : ""),
+                "  Report      : " + ws.survey, "",
+                "wp2cf only migrates WordPress sites. If this is WordPress behind a proxy or with these markers removed,",
+                "check that the homepage HTML or /wp-json/ is reachable without login.", ""));
+            System.err.println(String.join("\n", lines));
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("isWordPress", false); out.put("wordpressCheck", check);
+            System.out.println(Json.encode(out, true, false));
+            throw new Exit(3, "");
         }
         log("WordPress detected: " + String.join("; ", found.stream().map(sig -> str(sig.get("signal"))).toList()));
         final String restF = rest;
@@ -179,6 +200,7 @@ public final class Survey {
 
         Map<String, Object> s = new LinkedHashMap<>();
         s.put("input", input);
+        s.put("homeUrl", home.url);
         s.put("origin", origin);
         s.put("hosts", hosts);
         s.put("surveyedAt", gmdateC());
@@ -194,7 +216,6 @@ public final class Survey {
         String lang = Html.attr(Html.qs(doc, "html"), "lang");
         s.put("lang", lang != null && !lang.isEmpty() && !lang.equals("0") ? lang : "en");
         s.put("generator", Html.attr(Html.qs(doc, "meta[name=generator]"), "content"));
-        s.put("homeUrl", home.url);
         s.put("isWordPress", true);
         s.put("wordpressCheck", check);
         s.put("rest", rest);
@@ -228,7 +249,9 @@ public final class Survey {
     }
 
     private static Map<String,Object> signal(String name, String weight, boolean found) {
-        return Map.of("signal", name, "weight", weight, "found", found);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("signal", name); m.put("weight", weight); m.put("found", found);
+        return m;
     }
 
     private static List<String> uniq(String re, String html) {

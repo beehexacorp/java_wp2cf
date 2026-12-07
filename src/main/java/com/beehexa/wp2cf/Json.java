@@ -25,6 +25,20 @@ public final class Json {
         write(sb, v, pretty, unicode, 0);
         return sb.toString();
     }
+    /** Without JSON_UNESCAPED_SLASHES: "/" written as "\/" (only used for console output). */
+    public static String encodeEscSlashes(Object v, boolean pretty, boolean unicode) {
+        String s = encode(v, pretty, unicode);
+        StringBuilder o = new StringBuilder();
+        boolean inStr = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (inStr && c == '\\') { o.append(c).append(s.charAt(++i)); continue; }
+            if (c == '"') inStr = !inStr;
+            if (inStr && c == '/') o.append('\\');
+            o.append(c);
+        }
+        return o.toString();
+    }
 
     private static void indent(StringBuilder sb, int n) { for (int i = 0; i < n; i++) sb.append("    "); }
 

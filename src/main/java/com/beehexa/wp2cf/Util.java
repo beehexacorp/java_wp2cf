@@ -111,6 +111,14 @@ public final class Util {
         try { return Double.parseDouble(s.trim()); } catch (NumberFormatException e) { return null; }
     }
 
+    /** PHP 8.4 round($v, $places): half away from zero on the shortest decimal form of the double. */
+    public static double phpRound(double v, int places) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) return v;
+        return new java.math.BigDecimal(Double.toString(v)).setScale(places, java.math.RoundingMode.HALF_UP).doubleValue();
+    }
+    /** PHP explode-free preg_split('/\s+/', trim($s)) (ASCII whitespace). */
+    public static String[] splitWs(String s) { String t = trim(s); return t.isEmpty() ? new String[]{""} : rx("\\s+").split(t, -1); }
+
     // ---------- CLI ----------
     /** --key value | --key=value | --flag ; positionals under "_" */
     public static Map<String, Object> args(String[] argv) {
@@ -166,16 +174,22 @@ public final class Util {
         return sb.toString();
     }
 
+    /** curl's CURLINFO_EFFECTIVE_URL form: an empty path becomes "/" (http://host → http://host/). */
+    static String curlUrl(String u) {
+        Matcher m = rx("^([a-zA-Z][a-zA-Z0-9+.-]*://[^/?#]*)([?#].*)?$").matcher(u);
+        return m.find() ? m.group(1) + "/" + (m.group(2) == null ? "" : m.group(2)) : u;
+    }
+
     private static Resp fetchOnce(String url, String accept) {
         Resp r = new Resp();
-        r.url = url;
+        r.url = curlUrl(url);
         try {
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(safeUri(url))).timeout(Duration.ofSeconds(120))
                     .header("User-Agent", UA).header("Accept-Encoding", "gzip, deflate");
             if (accept != null) b.header("Accept", accept);
             HttpResponse<byte[]> res = client().send(b.GET().build(), HttpResponse.BodyHandlers.ofByteArray());
             r.status = res.statusCode();
-            r.url = res.uri().toString();
+            r.url = curlUrl(res.uri().toString());
             for (Map.Entry<String, List<String>> e : res.headers().map().entrySet())
                 if (!e.getValue().isEmpty() && !e.getKey().startsWith(":")) r.headers.put(e.getKey().toLowerCase(Locale.ROOT), e.getValue().get(e.getValue().size() - 1).trim());
             byte[] body = res.body() == null ? new byte[0] : res.body();

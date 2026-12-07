@@ -108,8 +108,12 @@ final class Build {
         writeFile(dist.resolve("feed.xml"), xml + "<rss version=\"2.0\"><channel><title>" + esc(name) + "</title><link>" + esc(origin + base)
             + "</link><description>" + esc(get(site, "description", "")) + "</description>\n" + String.join("\n", rss) + "\n</channel></rss>\n");
         if (preview) appendFile(dist.resolve("_headers"), "\n/*\n  X-Robots-Tag: noindex, nofollow\n");
-        log("built " + items.size() + " pages → " + dist + (preview ? " (preview, noindex)" : ""));
-        return Map.of("pages", items.size(), "dist", dist.toString(), "preview", preview);
+        String msg = "built " + items.size() + " pages → " + dist + (preview ? " (preview, noindex)" : "");
+        log(msg);
+        var result = new LinkedHashMap<String,Object>();
+        result.put("pages", (long) items.size()); result.put("dist", dist.toString()); result.put("preview", preview);
+        result.put("_log", "[wp2cf] " + msg);
+        return result;
     }
     private static String date(String input) {
         try { return RSS.format(OffsetDateTime.parse(input).atZoneSameInstant(ZoneOffset.UTC)); } catch (DateTimeException ignored) {}

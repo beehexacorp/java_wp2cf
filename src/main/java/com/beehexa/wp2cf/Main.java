@@ -24,7 +24,7 @@ public final class Main {
         """;
     public static void main(String[] raw) {
         try { System.exit(dispatch(raw)); }
-        catch (Exit e) { log(e.getMessage()); System.exit(e.code); }
+        catch (Exit e) { if (e.getMessage() != null && !e.getMessage().isEmpty()) System.err.println(e.getMessage()); System.exit(e.code); }
         catch (Exception e) { log(e.toString()); System.exit(1); }
     }
     private static int dispatch(String[] raw) throws Exception {
@@ -39,9 +39,9 @@ public final class Main {
             case "export" -> Export.run(rest);
             case "scaffold" -> {
                 if (opt(opts,"out") == null) throw fail("usage: wp2cf scaffold --out <ws>", 2);
-                print(Scaffold.run(ws, opt(opts, "name")));
+                System.out.println(Json.encodeEscSlashes(Scaffold.run(ws, opt(opts, "name")), false, false));
             }
-            case "build" -> print(Build.run(ws, flag(opts, "preview") || "1".equals(env("PUBLIC_PREVIEW"))));
+            case "build" -> { var b = Build.run(ws, flag(opts, "preview") || "1".equals(env("PUBLIC_PREVIEW"))); b.remove("_log"); System.out.println(Json.encodeEscSlashes(b, false, false)); }
             case "verify" -> { return Verify.run(ws, flag(opts, "strict-links"), true); }
             case "compare" -> print(Compare.run(ws, opts));
             case "summary" -> print(summary(new Ws(realpath(rest.length > 0 ? rest[0] : ".")), rest.length > 1 ? rest[1] : null));
@@ -71,8 +71,12 @@ public final class Main {
         if (!extra.contains("--full")) exportArgs.add("--sample");
         extra.stream().filter(a -> !a.equals("--full")).forEach(exportArgs::add);
         Export.run(exportArgs.toArray(String[]::new));
-        writeJson(ws.m("scaffold.json"), Scaffold.run(ws, null));
-        writeJson(ws.m("build.log"), Build.run(ws, "1".equals(env("PUBLIC_PREVIEW"))));
+        var sc = Scaffold.run(ws, null);
+        writeFile(ws.m("scaffold.json"), Json.encodeEscSlashes(sc, false, false) + "\n");
+        System.err.println(Json.encodeEscSlashes(sc, false, false));
+        var b = Build.run(ws, "1".equals(env("PUBLIC_PREVIEW")));
+        String buildLog = b.remove("_log") + "\n";
+        writeFile(ws.m("build.log"), buildLog + Json.encodeEscSlashes(b, false, false) + "\n");
         if (Verify.run(ws, false, false) != 0) log("verify reported problems (migration/verify.json)");
         if (!"1".equals(env("WP2CF_NO_COMPARE"))) {
             HttpServer server = localServer(ws.root.resolve("dist"));
@@ -159,7 +163,7 @@ public final class Main {
                 s.equals("-e") || s.startsWith("-e=") || s.startsWith("--env") || s.startsWith("--routes")
                 || s.startsWith("--route") || s.startsWith("--domain") || s.startsWith("--assets") || s.startsWith("--cwd")))
             throw fail("preview route, config and environment overrides are not supported", 2);
-        writeJson(ws.m("scaffold.json"), Scaffold.run(ws, null));
+        writeFile(ws.m("scaffold.json"), Json.encodeEscSlashes(Scaffold.run(ws, null), false, false) + "\n");
         Build.run(ws, preview);
         if (Verify.run(ws, !preview, false) != 0) throw fail("verify failed — see migration/verify.json");
         Path config = null;

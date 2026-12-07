@@ -80,7 +80,7 @@ public final class Export {
         }
         basePath = ip.replaceFirst("[^/]*$", "");
         if (basePath.isEmpty()) basePath = "/";
-        assets = new Assets(origin, hosts, ws.pub, Math.min(CONC, 8), basePath);
+        assets = new Assets(origin, hosts, ws.pub, 8, basePath);
         terms.put("categories", new ArrayList<>());
         terms.put("tags", new ArrayList<>());
         terms.put("authors", new ArrayList<>());
