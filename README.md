@@ -101,3 +101,10 @@ Coverage measures discovered URLs, not all possible WordPress URLs. Validate it 
 - A page in a legacy (non-UTF-8) encoding is decoded as UTF-8 by both editions; invalid bytes become U+FFFD.
 
 Built by Beehexa. [MIT](LICENSE)
+
+## Read more on beehexa.com
+
+- [We Moved a 216-Page WordPress Site to Static: Full Results](https://www.beehexa.com/blog/wordpress-to-static-benchmark/), the benchmark behind the numbers
+- [Convert WordPress to a Static Site: 4 Methods Compared](https://www.beehexa.com/blog/wordpress-to-static-site/)
+- [How to Migrate a WordPress Site to a New Host, or to a Static Site](https://www.beehexa.com/blog/migrate-wordpress-site/)
+- [About this edition and the other wp2cf editions](https://www.beehexa.com/resources/open-source/java_wp2cf/)
