@@ -1,5 +1,7 @@
 # wp2cf (Java edition)
 
+`wp2cf` stands for WP (WordPress) to CF (Cloudflare).
+
 **wp2cf** migrates a public WordPress site to static HTML on Cloudflare Workers. It discovers pages through REST, sitemaps and links, copies same-site assets at their old paths, rebuilds pages with the original theme HTML and CSS, checks URL coverage, and compares desktop and mobile screenshots.
 
 **Status: early (0.1.0).** The local WordPress fixture exercises sample and full runs. Production themes, plugins, and Workers deployment still need validation.

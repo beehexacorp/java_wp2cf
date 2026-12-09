@@ -10,6 +10,8 @@ metadata:
 
 # java_wp2cf
 
+`wp2cf` stands for WP (WordPress) to CF (Cloudflare).
+
 Migrate only sites the owner authorizes. Resolve the skill symlink to locate the repository and invoke its `bin/wp2cf` so it cannot accidentally pick up another edition on PATH.
 
 **What runs where.** Java handles survey, REST and HTTP crawl, shell detection, assets, scaffold, build, coverage verification, pixel diff and summary. Node runs only the Playwright helper (`scripts/shot.mjs`) and Wrangler (through `npx`). The migrated site serves static files.
